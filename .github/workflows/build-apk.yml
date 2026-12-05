@@ -71,13 +71,16 @@ jobs:
             base64 -w0 "$RUNNER_TEMP/kiran.jks" > new-keystore/KIRAN_KEYSTORE_BASE64.txt
             echo "::warning::No saved keystore found, generated a one-off key. Save it (see README) so future builds update in place."
           fi
+          echo "::add-mask::$PASS"
           echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/kiran.jks" >> "$GITHUB_ENV"
           echo "NUVIO_RELEASE_KEY_ALIAS=kiranchorati" >> "$GITHUB_ENV"
           echo "NUVIO_RELEASE_STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           echo "NUVIO_RELEASE_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
       - name: Build APK
-        run: ./gradlew --no-daemon :app:assembleFullDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleFullDebug
 
       - name: Collect APK
         run: |
