@@ -1,0 +1,6 @@
+KiranChorati is a modified version of NuvioTV (https://github.com/NuvioMedia/NuvioTV),
+licensed under the GNU General Public License v3.0. The original license is in LICENSE.
+Modifications: branding, default theme, and the built-in India catalog (app/src/main/java/com/nuvio/tv/data/india).
+If you distribute the APK to others, you must also make this modified source available under GPL-3.0.
+KiranChorati is not affiliated with or endorsed by Nuvio or Netflix.
+This product uses the TMDB API but is not endorsed or certified by TMDB.

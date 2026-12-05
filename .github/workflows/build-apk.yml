@@ -1,0 +1,98 @@
+name: Build KiranChorati APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+      NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      KEYSTORE_B64: ${{ secrets.KIRAN_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KIRAN_KEYSTORE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required secrets
+        run: |
+          missing=0
+          for v in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TMDB_API_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::Missing repository secret $v"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install NDK (declared by the project)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" >/dev/null || true
+
+      - name: Write local.properties (not committed)
+        run: |
+          {
+            echo "NUVIO_SUPABASE_URL=${NUVIO_SUPABASE_URL}"
+            echo "NUVIO_SUPABASE_ANON_KEY=${NUVIO_SUPABASE_ANON_KEY}"
+            echo "NUVIO_SUPABASE_FALLBACK_URL="
+            echo "TMDB_API_KEY=${TMDB_API_KEY}"
+            echo "DOVI_NATIVE_ENABLED=false"
+            echo "DOVI_EXTRACTOR_HOOK_READY=false"
+            echo "DOVI_ENABLE_REAL_LINK=false"
+            echo "USE_LOCAL_FFMPEG_DECODER=false"
+          } > local.properties
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PASSWORD}" ]; then
+            echo "${KEYSTORE_B64}" | base64 -d > "$RUNNER_TEMP/kiran.jks"
+            PASS="${KEYSTORE_PASSWORD}"
+            echo "Using your saved keystore (updates install over older builds)."
+          else
+            PASS="$(openssl rand -hex 12)"
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/kiran.jks" -alias kiranchorati \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=KiranChorati" >/dev/null
+            mkdir -p new-keystore
+            cp "$RUNNER_TEMP/kiran.jks" new-keystore/kiran.jks
+            echo "$PASS" > new-keystore/PASSWORD.txt
+            base64 -w0 "$RUNNER_TEMP/kiran.jks" > new-keystore/KIRAN_KEYSTORE_BASE64.txt
+            echo "::warning::No saved keystore found, generated a one-off key. Save it (see README) so future builds update in place."
+          fi
+          echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/kiran.jks" >> "$GITHUB_ENV"
+          echo "NUVIO_RELEASE_KEY_ALIAS=kiranchorati" >> "$GITHUB_ENV"
+          echo "NUVIO_RELEASE_STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "NUVIO_RELEASE_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: ./gradlew --no-daemon :app:assembleFullDebug
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk -name "*.apk" -exec cp {} dist/KiranChorati.apk \;
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KiranChorati-apk
+          path: dist/KiranChorati.apk
+
+      - name: Upload one-off keystore (only if generated)
+        if: hashFiles('new-keystore/kiran.jks') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystore-SAVE-THIS-PRIVATE
+          path: new-keystore/
