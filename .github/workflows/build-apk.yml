@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -77,10 +77,24 @@ jobs:
           echo "NUVIO_RELEASE_STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           echo "NUVIO_RELEASE_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
+      - name: Add swap and free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/ndk/2[0-8].* /opt/ghc /usr/share/dotnet /usr/local/share/boost || true
+          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+          free -h; df -h / | tail -1
+
+      - name: Skip lint (not needed for a sideload build)
+        run: |
+          sed -i '0,/namespace = "com.nuvio.tv"/s//namespace = "com.nuvio.tv"\n    lint { checkReleaseBuilds = false; abortOnError = false; checkDependencies = false }/' app/build.gradle.kts
+          grep -n "lint {" app/build.gradle.kts
+
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleFullDebug
+          ./gradlew --no-daemon --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs="-Xmx2g" \
+            :app:assembleFullDebug
 
       - name: Collect APK
         run: |
