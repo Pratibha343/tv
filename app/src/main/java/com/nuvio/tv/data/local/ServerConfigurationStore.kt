@@ -63,7 +63,7 @@ class ServerConfigurationStore @Inject constructor(
         backendUrl = BuildConfig.SUPABASE_URL.trimEnd('/'),
         publishableKey = BuildConfig.SUPABASE_ANON_KEY,
         capabilities = ServerCapabilities(
-            emailPasswordAuth = false,
+            emailPasswordAuth = true, // KiranChorati: sign in with email + password
             tvLogin = true,
             watchParty = true
         ),
