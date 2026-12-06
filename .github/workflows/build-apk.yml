@@ -96,16 +96,20 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             :app:assembleFullDebug
 
-      - name: Collect APK
+      - name: Collect APKs
         run: |
           mkdir -p dist
-          find app/build/outputs/apk -name "*.apk" -exec cp {} dist/KiranChorati.apk \;
+          find app/build/outputs/apk -name "*.apk" | sort
+          for f in $(find app/build/outputs/apk -name "*.apk"); do cp "$f" "dist/$(basename "$f")"; done
+          uni=$(find app/build/outputs/apk -name "*universal*.apk" | head -1)
+          if [ -z "$uni" ]; then echo "::error::No universal APK was produced"; exit 1; fi
+          cp "$uni" dist/KiranChorati-universal.apk
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: KiranChorati-apk
-          path: dist/KiranChorati.apk
+          path: dist/*.apk
 
       - name: Upload one-off keystore (only if generated)
         if: hashFiles('new-keystore/kiran.jks') != ''
