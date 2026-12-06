@@ -582,7 +582,14 @@ class AccountViewModel @Inject constructor(
             // Fallback
             else -> R.string.account_error_unexpected
         }
-        return context.getString(resId)
+        val text = context.getString(resId)
+        // KiranChorati: show the real cause for unrecognised errors so they can be diagnosed.
+        return if (resId == R.string.account_error_unexpected) {
+            val detail = (e::class.java.simpleName + ": " + compactRaw).take(220)
+            "$text [$detail]"
+        } else {
+            text
+        }
     }
 
     private fun startQrLoginPolling() {
