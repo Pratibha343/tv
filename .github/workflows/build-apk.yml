@@ -43,11 +43,21 @@ jobs:
 
       - name: Write local.properties (not committed)
         run: |
+          # Strip any stray spaces or line breaks pasted into the secrets
+          URL="$(printf '%s' "$NUVIO_SUPABASE_URL" | tr -d '[:space:]')"
+          URL="${URL%/}"
+          KEY="$(printf '%s' "$NUVIO_SUPABASE_ANON_KEY" | tr -d '[:space:]')"
+          TMDB="$(printf '%s' "$TMDB_API_KEY" | tr -d '[:space:]')"
+          case "$URL" in https://*) ;; *) echo "::error::NUVIO_SUPABASE_URL must start with https:// (got ${URL:0:12}...)"; exit 1;; esac
+          if [ "$(printf '%s' "$KEY" | tr -cd '.' | wc -c)" -ne 2 ] || [ "${KEY:0:3}" != "eyJ" ]; then
+            echo "::error::NUVIO_SUPABASE_ANON_KEY does not look like a JWT (should start with eyJ and contain two dots)"; exit 1
+          fi
+          echo "Supabase URL host: ${URL#https://}   key length: ${#KEY}   tmdb length: ${#TMDB}"
           {
-            echo "NUVIO_SUPABASE_URL=${NUVIO_SUPABASE_URL}"
-            echo "NUVIO_SUPABASE_ANON_KEY=${NUVIO_SUPABASE_ANON_KEY}"
+            echo "NUVIO_SUPABASE_URL=${URL}"
+            echo "NUVIO_SUPABASE_ANON_KEY=${KEY}"
             echo "NUVIO_SUPABASE_FALLBACK_URL="
-            echo "TMDB_API_KEY=${TMDB_API_KEY}"
+            echo "TMDB_API_KEY=${TMDB}"
             echo "DOVI_NATIVE_ENABLED=false"
             echo "DOVI_EXTRACTOR_HOOK_READY=false"
             echo "DOVI_ENABLE_REAL_LINK=false"
