@@ -306,6 +306,24 @@ internal fun HomeViewModel.rebuildCatalogOrder(addons: List<Addon>) {
             catalogOrder.addAll(mergedOrder)
         }
     }
+    pinIndiaRowsFirst(addons)
+}
+
+/** KiranChorati: the built-in India rows always lead Home, ahead of any saved/synced row order. */
+private fun HomeViewModel.pinIndiaRowsFirst(addons: List<Addon>) {
+    val indiaKeys = addons
+        .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(it.id) }
+        .flatMap { addon ->
+            addon.catalogs.map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
+        }
+    if (indiaKeys.isEmpty()) return
+    synchronized(catalogStateLock) {
+        val indiaSet = indiaKeys.toSet()
+        val head = indiaKeys.filter { it in catalogOrder }
+        val rest = catalogOrder.filterNot { it in indiaSet }
+        catalogOrder.clear()
+        catalogOrder.addAll(head + rest)
+    }
 }
 
 private fun HomeViewModel.buildDefaultCatalogOrder(addons: List<Addon>): List<String> {

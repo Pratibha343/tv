@@ -37,3 +37,20 @@ Sign in with your Nuvio email and password (or the QR code option).
 ## Not verified
 This was written without being able to compile Android code. The first cloud build may report a compile error;
 paste the error log and it can be fixed quickly.
+
+## Using it without a Nuvio account
+The sign-in screen is skipped on first launch. Add your addons directly:
+1. In the app open **Addons** (Settings > Addons). Choose the QR option and scan it with your phone,
+   which opens a page served by the TV on your home Wi-Fi. Paste your addon manifest links there.
+   (You can also type a link with the remote, using the install box in the same screen.)
+2. Your addon links are the `.../manifest.json` addresses of the addons you use. They are not stored by this app,
+   so keep a copy of them.
+3. The India rows on Home come from TMDB and need no addon. Playing a title needs at least one stream addon.
+Library, watch-progress and settings sync between devices is not available without an account.
+
+## Fire TV performance build
+CI now builds the optimised **release** variant (R8 shrinking and the bundled baseline profiles), not debug.
+- `KiranChorati-firetv.apk` (32-bit ARM) works on every Fire TV Stick. This is the one to install.
+- `KiranChorati-firetv-arm64.apk` is for 64-bit sticks, and `KiranChorati-universal.apk` is a fallback.
+The release build installs as a separate app (`com.kiranchorati.tv`) from earlier debug builds (`...tvdebug`): uninstall the old one.
+Indian row posters use smaller TMDB image sizes to cut download and decode work.

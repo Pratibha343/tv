@@ -164,7 +164,7 @@ class IndiaCatalog @Inject constructor(
     private fun TmdbDiscoverResult.toPreview(type: ContentType): MetaPreview {
         val title = (title ?: name ?: originalTitle ?: originalName).orEmpty()
         val date = (releaseDate ?: firstAirDate).orEmpty()
-        val poster = posterPath?.let { "$IMG_BASE/w500$it" }
+        val poster = posterPath?.let { "$IMG_BASE/w342$it" }
         val backdrop = backdropPath?.let { "$IMG_BASE/w1280$it" }
         return MetaPreview(
             id = "tmdb:$id",
@@ -179,7 +179,7 @@ class IndiaCatalog @Inject constructor(
             releaseInfo = date.take(4).takeIf { it.length == 4 },
             imdbRating = voteAverage?.takeIf { it > 0.0 }?.toFloat(),
             genres = emptyList(),
-            landscapePoster = backdropPath?.let { "$IMG_BASE/w780$it" },
+            landscapePoster = backdropPath?.let { "$IMG_BASE/w500$it" },
             voteCount = voteCount
         )
     }
