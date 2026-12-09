@@ -104,16 +104,19 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.compiler.execution.strategy=in-process \
-            :app:assembleFullDebug
+            :app:assembleFullRelease
 
       - name: Collect APKs
         run: |
           mkdir -p dist
           find app/build/outputs/apk -name "*.apk" | sort
-          for f in $(find app/build/outputs/apk -name "*.apk"); do cp "$f" "dist/$(basename "$f")"; done
+          v7=$(find app/build/outputs/apk -name "*armeabi-v7a*.apk" | head -1)
+          a64=$(find app/build/outputs/apk -name "*arm64-v8a*.apk" | head -1)
           uni=$(find app/build/outputs/apk -name "*universal*.apk" | head -1)
-          if [ -z "$uni" ]; then echo "::error::No universal APK was produced"; exit 1; fi
-          cp "$uni" dist/KiranChorati-universal.apk
+          if [ -z "$v7" ]; then echo "::error::No armeabi-v7a APK was produced"; exit 1; fi
+          cp "$v7" dist/KiranChorati-firetv.apk
+          [ -n "$a64" ] && cp "$a64" dist/KiranChorati-firetv-arm64.apk
+          [ -n "$uni" ] && cp "$uni" dist/KiranChorati-universal.apk
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
