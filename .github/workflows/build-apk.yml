@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 concurrency:
   group: build-apk-${{ github.ref }}
   cancel-in-progress: false
@@ -19,6 +22,9 @@ jobs:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       KEYSTORE_B64: ${{ secrets.KIRAN_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KIRAN_KEYSTORE_PASSWORD }}
+      GH_OWNER: ${{ github.repository_owner }}
+      GH_REPO_NAME: ${{ github.event.repository.name }}
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +64,8 @@ jobs:
             echo "NUVIO_SUPABASE_ANON_KEY=${KEY}"
             echo "NUVIO_SUPABASE_FALLBACK_URL="
             echo "TMDB_API_KEY=${TMDB}"
+            echo "KIRAN_UPDATE_OWNER=${GH_OWNER}"
+            echo "KIRAN_UPDATE_REPO=${GH_REPO_NAME}"
             echo "DOVI_NATIVE_ENABLED=false"
             echo "DOVI_EXTRACTOR_HOOK_READY=false"
             echo "DOVI_ENABLE_REAL_LINK=false"
@@ -75,6 +83,7 @@ jobs:
             keytool -genkeypair -v -keystore "$RUNNER_TEMP/kiran.jks" -alias kiranchorati \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$PASS" -keypass "$PASS" -dname "CN=KiranChorati" >/dev/null
+            echo "EPHEMERAL_KEY=true" >> "$GITHUB_ENV"
             mkdir -p new-keystore
             cp "$RUNNER_TEMP/kiran.jks" new-keystore/kiran.jks
             echo "$PASS" > new-keystore/PASSWORD.txt
@@ -104,6 +113,8 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.compiler.execution.strategy=in-process \
+            -PkiranVersionName="1.0.${GITHUB_RUN_NUMBER}" \
+            -PkiranVersionCode="$((1100 + GITHUB_RUN_NUMBER))" \
             :app:assembleFullRelease
 
       - name: Collect APKs
@@ -117,7 +128,12 @@ jobs:
           cp "$v7" dist/KiranChorati-firetv.apk
           [ -n "$a64" ] && cp "$a64" dist/KiranChorati-firetv-arm64.apk
           [ -n "$uni" ] && cp "$uni" dist/KiranChorati-universal.apk
-          ls -lh dist
+          # Files the in-app updater picks from (it matches the device chip by file name)
+          mkdir -p release
+          cp "$v7" release/KiranChorati-armeabi-v7a.apk
+          [ -n "$a64" ] && cp "$a64" release/KiranChorati-arm64-v8a.apk
+          [ -n "$uni" ] && cp "$uni" release/KiranChorati-universal.apk
+          ls -lh dist release
 
       - uses: actions/upload-artifact@v4
         with:
@@ -130,3 +146,18 @@ jobs:
         with:
           name: keystore-SAVE-THIS-PRIVATE
           path: new-keystore/
+
+      - name: Publish GitHub Release (feeds the in-app updater)
+        if: env.EPHEMERAL_KEY != 'true'
+        run: |
+          TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" release/*.apk \
+            --title "KiranChorati 1.0.${GITHUB_RUN_NUMBER}" \
+            --notes "Automated build. Install via Settings > About in the app, or download the APK for your device." \
+            --latest
+
+      - name: Explain why no release was published
+        if: env.EPHEMERAL_KEY == 'true'
+        run: |
+          echo "::warning::No saved keystore, so no GitHub Release was published. An update signed with a different key cannot install over the app. Save the keystore as the secrets KIRAN_KEYSTORE_BASE64 and KIRAN_KEYSTORE_PASSWORD (see KIRANCHORATI.md), then re-run."
