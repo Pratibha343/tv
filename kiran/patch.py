@@ -159,7 +159,14 @@ replace(CR, "import com.nuvio.tv.data.mediaserver.ServerCatalog\n",
         label="India import")
 replace(CR, "    private val serverCatalog: ServerCatalog,\n",
         "    private val serverCatalog: ServerCatalog,\n    private val indiaCatalog: IndiaCatalog,\n",
-        label="India injection")
+        label="India injection (main constructor)")
+# Nuvio's Hilt-injected constructor delegates to the main one, so it must pass the new parameter too.
+replace(CR, "        serverCatalog: ServerCatalog,\n        profileManager: ProfileManager\n",
+        "        serverCatalog: ServerCatalog,\n        indiaCatalog: IndiaCatalog,\n        profileManager: ProfileManager\n",
+        label="India injection (Hilt constructor parameter)")
+replace(CR, "        serverCatalog = serverCatalog,\n        activeProfileIdFlow = profileManager.activeProfileId,",
+        "        serverCatalog = serverCatalog,\n        indiaCatalog = indiaCatalog,\n        activeProfileIdFlow = profileManager.activeProfileId,",
+        label="India injection (constructor delegation)")
 replace(CR, "        if (ServerCatalog.isServerAddon(addonBaseUrl)) return\n",
         "        if (ServerCatalog.isServerAddon(addonBaseUrl) || IndiaCatalog.isIndiaAddon(addonBaseUrl)) return\n",
         strict=False, label="skip India prefetch")
