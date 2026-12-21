@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""
+Re-applies KiranChorati's changes on top of a fresh checkout of NuvioMedia/NuvioTV.
+
+usage: python3 kiran/patch.py <path-to-nuvio-checkout>
+
+"strict" edits are required for the app to work (India rows, login, build config):
+if Nuvio changed the code they touch, this script FAILS the build with a clear message.
+"soft" edits are cosmetic: if they no longer match, a warning is printed and the build continues.
+"""
+import glob
+import os
+import re
+import shutil
+import sys
+
+ROOT = sys.argv[1]
+HERE = os.path.dirname(os.path.abspath(__file__))
+J = "app/src/main/java/com/nuvio/tv/"
+failures = []
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(os.path.join(ROOT, path), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def fail_or_warn(strict, msg):
+    if strict:
+        failures.append(msg)
+        print(f"::error::{msg}")
+    else:
+        print(f"::warning::(cosmetic) {msg}")
+
+
+def replace(path, old, new, strict=True, count=1, label=""):
+    text = read(path)
+    if old not in text:
+        fail_or_warn(strict, f"{label or 'edit'}: expected code not found in {path}")
+        return False
+    write(path, text.replace(old, new, count))
+    return True
+
+
+def regex(path, pattern, repl, strict=True, label="", flags=0):
+    text = read(path)
+    new_text, n = re.subn(pattern, repl, text, count=1, flags=flags)
+    if n != 1:
+        fail_or_warn(strict, f"{label or 'edit'}: pattern not found in {path}")
+        return False
+    write(path, new_text)
+    return True
+
+
+# ---------------------------------------------------------------- 1. build config
+B = "app/build.gradle.kts"
+replace(B, 'applicationId = "com.nuvio.tv"', 'applicationId = "com.kiranchorati.tv"', label="applicationId")
+replace(B, 'applicationId = "com.nuvio.app"', 'applicationId = "com.kiranchorati.app"', strict=False, label="playstore applicationId")
+regex(B, r"versionCode = \d+",
+      lambda m: 'versionCode = (project.findProperty("kiranVersionCode") as String?)?.toIntOrNull() ?: 1',
+      label="versionCode")
+regex(B, r'versionName = "[^"]*"',
+      lambda m: 'versionName = (project.findProperty("kiranVersionName") as String?) ?: "1.0.0"',
+      label="versionName")
+regex(B, r'buildConfigField\("String", "GITHUB_OWNER",[^\n]*\)',
+      lambda m: 'buildConfigField("String", "GITHUB_OWNER", "\\"${localProperties.getProperty("KIRAN_UPDATE_OWNER", "")}\\"")',
+      label="update owner")
+regex(B, r'buildConfigField\("String", "GITHUB_REPO",[^\n]*\)',
+      lambda m: 'buildConfigField("String", "GITHUB_REPO", "\\"${localProperties.getProperty("KIRAN_UPDATE_REPO", "")}\\"")',
+      label="update repo")
+replace(B, 'namespace = "com.nuvio.tv"',
+        'namespace = "com.nuvio.tv"\n    lint { checkReleaseBuilds = false; abortOnError = false; checkDependencies = false }',
+        label="lint off")
+
+# ---------------------------------------------------------------- 2. app name
+for f in glob.glob(os.path.join(ROOT, "app/src/main/res/values*/strings.xml")):
+    rel = os.path.relpath(f, ROOT)
+    t = read(rel)
+    t2 = re.sub(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r"\1KiranChorati\2", t)
+    if t2 != t:
+        write(rel, t2)
+
+# ---------------------------------------------------------------- 3. theme (saffron on warm black), made the default
+palette = '''    // KiranChorati signature palette: saffron accent on warm near-black, with a bright focus ring.
+    val Amber = ThemeColorPalette(
+        secondary = Color(0xFFFF9F1C),
+        secondaryVariant = Color(0xFFE07B00),
+        onSecondary = Color(0xFF1A0F00),
+        onSecondaryVariant = Color(0xFF1A0F00),
+        focusRing = Color(0xFFFFF3DD),
+        focusBackground = Color(0xFF2B1B08),
+        background = Color(0xFF090807),
+        backgroundElevated = Color(0xFF141110),
+        backgroundCard = Color(0xFF1C1815),
+        surface = Color(0xFF181513),
+        surfaceVariant = Color(0xFF26211D),
+        panel = Color(0xFF141110),
+        field = Color(0xFF1F1B18),
+        menu = Color(0xFF181513),
+        modal = Color(0xFF141110)
+    )
+
+'''
+tc = read(J + "ui/theme/ThemeColors.kt")
+start = tc.find("    val Amber = ThemeColorPalette(")
+end = tc.find("    val Rose = ThemeColorPalette(")
+if start < 0 or end < start:
+    fail_or_warn(False, "Amber palette block not found in ThemeColors.kt")
+else:
+    write(J + "ui/theme/ThemeColors.kt", tc[:start] + palette + tc[end:])
+
+for f in ["domain/model/ThemeAccess.kt", "MainActivity.kt",
+          "ui/screens/settings/ThemeSettingsViewModel.kt", "ui/theme/Theme.kt",
+          "ui/screens/profile/ProfileSelectionViewModel.kt"]:
+    t = read(J + f)
+    if "AppTheme.WHITE" not in t and "ThemeColors.White }" not in t:
+        fail_or_warn(False, f"default theme not found in {f}")
+        continue
+    t = t.replace("AppTheme.WHITE", "AppTheme.AMBER").replace("staticCompositionLocalOf { ThemeColors.White }",
+                                                               "staticCompositionLocalOf { ThemeColors.Amber }")
+    write(J + f, t)
+
+# ---------------------------------------------------------------- 4. sign-in: email + password form, no first-launch gate
+replace(J + "data/local/ServerConfigurationStore.kt",
+        "capabilities = ServerCapabilities(\n            emailPasswordAuth = false,",
+        "capabilities = ServerCapabilities(\n            emailPasswordAuth = true,",
+        label="email/password sign-in")
+AVM = J + "ui/screens/account/AccountViewModel.kt"
+replace(AVM, "get() = serverConfiguration.isCustom && serverConfiguration.capabilities.emailPasswordAuth",
+        "get() = serverConfiguration.capabilities.emailPasswordAuth", label="email form switch")
+replace(AVM,
+        "            else -> R.string.account_error_unexpected\n        }\n        return context.getString(resId)",
+        '            else -> R.string.account_error_unexpected\n        }\n'
+        '        val text = context.getString(resId)\n'
+        '        // KiranChorati: show the real cause for unrecognised errors so they can be diagnosed.\n'
+        '        return if (resId == R.string.account_error_unexpected) {\n'
+        '            val detail = (e::class.java.simpleName + ": " + compactRaw).take(220)\n'
+        '            "$text [$detail]"\n'
+        '        } else {\n'
+        '            text\n'
+        '        }',
+        strict=False, label="detailed sign-in errors")
+main = J + "MainActivity.kt"
+if regex(main, r"hasSeenAuthQrOnFirstLaunch == false &&\n(\s+)authState !is AuthState\.FullAccount &&",
+         lambda m: "!KIRAN_SKIP_ACCOUNT_SETUP &&\n" + m.group(1) + "hasSeenAuthQrOnFirstLaunch == false &&\n"
+                   + m.group(1) + "authState !is AuthState.FullAccount &&",
+         strict=False, label="skip first-launch sign-in"):
+    write(main, read(main).rstrip("\n") + "\n\nprivate const val KIRAN_SKIP_ACCOUNT_SETUP = true\n")
+
+# ---------------------------------------------------------------- 5. India rows (built-in TMDB catalogs, shown first)
+CR = J + "data/repository/CatalogRepositoryImpl.kt"
+replace(CR, "import com.nuvio.tv.data.mediaserver.ServerCatalog\n",
+        "import com.nuvio.tv.data.india.IndiaCatalog\nimport com.nuvio.tv.data.mediaserver.ServerCatalog\n",
+        label="India import")
+replace(CR, "    private val serverCatalog: ServerCatalog,\n",
+        "    private val serverCatalog: ServerCatalog,\n    private val indiaCatalog: IndiaCatalog,\n",
+        label="India injection")
+replace(CR, "        if (ServerCatalog.isServerAddon(addonBaseUrl)) return\n",
+        "        if (ServerCatalog.isServerAddon(addonBaseUrl) || IndiaCatalog.isIndiaAddon(addonBaseUrl)) return\n",
+        strict=False, label="skip India prefetch")
+replace(CR, "        if (ServerCatalog.isServerAddon(addonBaseUrl)) {\n            val row = try {",
+        '''        if (IndiaCatalog.isIndiaAddon(addonBaseUrl)) {
+            val row = try {
+                indiaCatalog.catalog(addonBaseUrl, addonId, addonName, catalogId, catalogName, type, skip, extraArgs)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "India catalog failed catalogId=$catalogId", error)
+                emit(NetworkResult.Error(error.message ?: "Could not load this row"))
+                return@flow
+            }
+            emit(NetworkResult.Success(row))
+            return@flow
+        }
+
+        if (ServerCatalog.isServerAddon(addonBaseUrl)) {
+            val row = try {''',
+        label="India catalog fetch")
+
+replace(J + "ui/screens/home/HomeViewModel.kt",
+        "    internal val serverCatalog: ServerCatalog,\n",
+        "    internal val serverCatalog: ServerCatalog,\n    internal val indiaCatalog: com.nuvio.tv.data.india.IndiaCatalog,\n",
+        label="India in HomeViewModel")
+
+replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
+        "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons\n"
+        "        ) { installed, installedLoaded, servers ->\n"
+        "            (installed.enabledAddons() + servers) to installedLoaded\n",
+        "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
+        "        ) { installed, installedLoaded, servers, india ->\n"
+        "            // India rows lead the home screen; the account's own addons follow.\n"
+        "            (india + installed.enabledAddons() + servers) to installedLoaded\n",
+        label="India rows in home pipeline")
+
+UT = J + "ui/screens/home/HomeViewModelCatalogUtils.kt"
+ut = read(UT)
+anchor = "            catalogOrder.addAll(mergedOrder)\n        }\n    }\n}\n"
+if ut.count(anchor) != 1:
+    fail_or_warn(True, "India-first ordering: anchor not found in HomeViewModelCatalogUtils.kt")
+else:
+    ut = ut.replace(anchor, '''            catalogOrder.addAll(mergedOrder)
+        }
+    }
+    pinIndiaRowsFirst(addons)
+}
+
+/** KiranChorati: the built-in India rows always lead Home, ahead of any saved/synced row order. */
+private fun HomeViewModel.pinIndiaRowsFirst(addons: List<Addon>) {
+    val indiaKeys = addons
+        .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(it.id) }
+        .flatMap { addon ->
+            addon.catalogs.map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
+        }
+    if (indiaKeys.isEmpty()) return
+    synchronized(catalogStateLock) {
+        val indiaSet = indiaKeys.toSet()
+        val head = indiaKeys.filter { it in catalogOrder }
+        val rest = catalogOrder.filterNot { it in indiaSet }
+        catalogOrder.clear()
+        catalogOrder.addAll(head + rest)
+    }
+}
+''')
+    write(UT, ut)
+
+# ---------------------------------------------------------------- 6. new files and brand images
+shutil.copytree(os.path.join(HERE, "overlay"), ROOT, dirs_exist_ok=True)
+
+if failures:
+    print("\nKiranChorati patch no longer matches this version of Nuvio:")
+    for m in failures:
+        print("  -", m)
+    print("Ask Claude to refresh kiran/patch.py for the latest Nuvio code.")
+    sys.exit(1)
+print("KiranChorati patch applied cleanly.")
