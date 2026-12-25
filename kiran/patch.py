@@ -57,6 +57,29 @@ def regex(path, pattern, repl, strict=True, label="", flags=0):
     return True
 
 
+# ---------------------------------------------------------------- 0. is the uploaded overlay complete?
+import hashlib
+manifest = os.path.join(HERE, "MANIFEST.txt")
+if os.path.exists(manifest):
+    missing, damaged = [], []
+    for line in open(manifest, encoding="utf-8"):
+        line = line.strip()
+        if not line:
+            continue
+        digest, rel = line.split("  ", 1)
+        f = os.path.join(HERE, "overlay", rel)
+        if not os.path.exists(f):
+            missing.append(rel)
+        elif hashlib.sha256(open(f, "rb").read()).hexdigest() != digest:
+            damaged.append(rel)
+    if missing or damaged:
+        print(f"::error::kiran/overlay is incomplete or damaged: {len(missing)} files missing, {len(damaged)} different from the original.")
+        for rel in (missing + damaged)[:12]:
+            print(f"::error::  {rel}")
+        print("::error::Re-upload the whole kiran folder from KiranChorati-sync-repo.zip (in batches if GitHub limits the upload).")
+        sys.exit(1)
+    print(f"overlay check ok ({sum(1 for _ in open(manifest))} files)")
+
 # ---------------------------------------------------------------- 1. build config
 B = "app/build.gradle.kts"
 replace(B, 'applicationId = "com.nuvio.tv"', 'applicationId = "com.kiranchorati.tv"', label="applicationId")
@@ -234,6 +257,55 @@ private fun HomeViewModel.pinIndiaRowsFirst(addons: List<Addon>) {
 }
 ''')
     write(UT, ut)
+
+# ---------------------------------------------------------------- 5b. look: boot animation + left sidebar by default
+MAIN = J + "MainActivity.kt"
+old_head = ("@Composable\ninternal fun StartupSplashOverlay(\n    showSplash: Boolean,\n"
+            "    startupDestination: StartupDestination,\n    splashBackground: SplashBackground,\n"
+            "    intro: LaunchAnimationState? = null,\n    onSplashHidden: () -> Unit\n) {\n")
+new_head = old_head + """    // KiranChorati: keep the boot animation up just long enough to be seen on a normal launch.
+    var holdBoot by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1700)
+        holdBoot = false
+    }
+    StartupSplashOverlayBase(
+        showSplash = showSplash || holdBoot,
+        startupDestination = startupDestination,
+        splashBackground = splashBackground,
+        intro = intro,
+        onSplashHidden = onSplashHidden
+    )
+}
+
+@Composable
+private fun StartupSplashOverlayBase(
+    showSplash: Boolean,
+    startupDestination: StartupDestination,
+    splashBackground: SplashBackground,
+    intro: LaunchAnimationState? = null,
+    onSplashHidden: () -> Unit
+) {
+"""
+if replace(MAIN, old_head, new_head, label="boot animation host"):
+    replace(MAIN, "        val initialLaunch = remember { intro?.playing == true }\n",
+            "        // Nuvio's own launch animation never runs now, so tell it that it is finished;\n"
+            "        // otherwise it would keep the splash on screen for ever.\n"
+            "        LaunchedEffect(Unit) { intro?.playing = false }\n"
+            "        com.nuvio.tv.ui.components.KiranBootAnimation(modifier = modifier)\n"
+            "        if (true) return\n"
+            "        val initialLaunch = remember { intro?.playing == true }\n",
+            label="boot animation")
+
+regex(J + "data/local/LayoutPreferenceDataStore.kt",
+      r"(prefs\[modernSidebarEnabledKey\] \?: prefs\[legacyModernSidebarEnabledKey\] \?: )false",
+      lambda m: m.group(1) + "true",
+      strict=False, label="left sidebar on by default")
+
+replace(J + "data/local/LayoutPreferenceDataStore.kt",
+        "enabled = prefs[cardDepthEnabledKey] ?: false,",
+        "enabled = prefs[cardDepthEnabledKey] ?: true,",
+        strict=False, label="glass cards on by default")
 
 # ---------------------------------------------------------------- 6. new files and brand images
 shutil.copytree(os.path.join(HERE, "overlay"), ROOT, dirs_exist_ok=True)
