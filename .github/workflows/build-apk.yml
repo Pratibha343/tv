@@ -180,6 +180,24 @@ jobs:
             -PkiranVersionCode="$((1100 + GITHUB_RUN_NUMBER))" \
             :app:assembleFullRelease
 
+      - name: Verify the built app is branded
+        run: |
+          APK=$(find upstream/app/build/outputs/apk -name "*armeabi-v7a*.apk" | head -1)
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT2" dump badging "$APK" > badging.txt
+          grep -E "^package:|^application-label:|^application-icon|^launchable-activity|^leanback-launchable|^banner" badging.txt | cut -c1-160 | head -14
+          grep -q "^application-label:'KiranChorati'" badging.txt || { echo "::error::The built app is not named KiranChorati"; exit 1; }
+          grep -q "^package: name='com.kiranchorati.tv'" badging.txt || { echo "::error::Wrong package name in the built app"; exit 1; }
+          grep -q "^application-icon" badging.txt || { echo "::error::The built app has no launcher icon"; exit 1; }
+          # KiranChorati's start-up logo should be inside the APK (Nuvio's would mean the overlay was not applied)
+          want=$(sha256sum kiran/overlay/app/src/main/res/drawable-nodpi/ic_splash_logo.webp | cut -d' ' -f1)
+          found=0
+          for f in $(unzip -Z1 "$APK" | grep -i '\.webp$'); do
+            if [ "$(unzip -p "$APK" "$f" | sha256sum | cut -d' ' -f1)" = "$want" ]; then found=1; fi
+          done
+          if [ "$found" = 1 ]; then echo "Start-up logo check: ok"; else echo "::warning::Could not find KiranChorati's start-up logo in the APK by checksum"; fi
+          echo "Branding verified."
+
       - name: Collect APKs
         run: |
           mkdir -p dist release
