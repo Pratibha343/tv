@@ -60,7 +60,11 @@ def regex(path, pattern, repl, strict=True, label="", flags=0):
 # ---------------------------------------------------------------- 0. is the uploaded overlay complete?
 import hashlib
 manifest = os.path.join(HERE, "MANIFEST.txt")
-if os.path.exists(manifest):
+if not os.path.exists(manifest):
+    print("::error::kiran/MANIFEST.txt is missing, so the upload of the kiran folder is incomplete.")
+    print("::error::Re-upload the whole kiran folder from KiranChorati-sync-repo.zip (in batches if GitHub limits the upload).")
+    sys.exit(1)
+if True:
     missing, damaged = [], []
     for line in open(manifest, encoding="utf-8"):
         line = line.strip()
@@ -223,8 +227,8 @@ replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
         "            (installed.enabledAddons() + servers) to installedLoaded\n",
         "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
         "        ) { installed, installedLoaded, servers, india ->\n"
-        "            // India rows lead the home screen; the account's own addons follow.\n"
-        "            (india + installed.enabledAddons() + servers) to installedLoaded\n",
+        "            // KiranChorati: Home shows only the India rows. The account's own addons still power streams and search.\n"
+        "            (if (india.isNotEmpty()) india else installed.enabledAddons() + servers) to installedLoaded\n",
         label="India rows in home pipeline")
 
 UT = J + "ui/screens/home/HomeViewModelCatalogUtils.kt"
@@ -306,6 +310,32 @@ replace(J + "data/local/LayoutPreferenceDataStore.kt",
         "enabled = prefs[cardDepthEnabledKey] ?: false,",
         "enabled = prefs[cardDepthEnabledKey] ?: true,",
         strict=False, label="glass cards on by default")
+
+# ---------------------------------------------------------------- 5c. Hindi-content, India-only Home
+HVM = J + "ui/screens/home/HomeViewModel.kt"
+replace(HVM, "            observeCollections()\n",
+        "            // KiranChorati: no synced collection rows on Home\n",
+        strict=False, label="no synced collections on Home")
+replace(J + "ui/screens/home/HomeCatalogPrefetcher.kt",
+        "val addons = addonRepository.getInstalledAddons().first().enabledAddons()",
+        "val addons = emptyList<com.nuvio.tv.domain.model.Addon>() // KiranChorati: Home does not show addon rows, so do not pre-load them",
+        strict=False, label="no addon row pre-fetch")
+
+# skip the "choose your experience" and "choose your layout" screens
+replace(MAIN, "                    val effectiveExperienceMode = mainUiPrefs.experienceMode\n"
+              "                        ?: if (layoutChosen) ExperienceMode.ADVANCED else null\n",
+        "                    val effectiveExperienceMode = mainUiPrefs.experienceMode ?: ExperienceMode.ADVANCED\n",
+        strict=False, label="skip experience selection")
+replace(MAIN, "                        layoutChosen -> Screen.Home.route\n"
+              "                        else -> Screen.LayoutSelection.route\n",
+        "                        else -> Screen.Home.route\n",
+        strict=False, label="skip layout selection")
+
+# Hindi audio by default (the interface and metadata stay in English). Changeable in Settings > Playback.
+regex(J + "data/local/PlayerSettingsDataStore.kt",
+      r"prefs\[preferredAudioLanguageKey\] \?: AudioLanguageOption\.DEVICE",
+      lambda m: 'prefs[preferredAudioLanguageKey] ?: "hi"',
+      strict=False, label="Hindi audio by default")
 
 # ---------------------------------------------------------------- 6. new files and brand images
 shutil.copytree(os.path.join(HERE, "overlay"), ROOT, dirs_exist_ok=True)

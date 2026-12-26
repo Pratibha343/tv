@@ -1,4 +1,4 @@
-4824673b3044f123b0ff39f2d9366ab798c6125f946aa64be9bb8f786c211abd  app/src/main/java/com/nuvio/tv/data/india/IndiaCatalog.kt
+e94c7da00d8ab27d01ca29d828e2bb521e501840959760b3b1186088c60866e7  app/src/main/java/com/nuvio/tv/data/india/IndiaCatalog.kt
 0bca50f8439e66838a71f78c6de8fe1b97b5aae86c8d9e38392e2d23a718a734  app/src/main/java/com/nuvio/tv/ui/components/KiranBootAnimation.kt
 f248855dbf3d868e1e36687b111514de453c98fe6567123b941d63d540cf7193  app/src/main/res/drawable-nodpi/app_logo_mark.png
 8888bc2d4c8a6348250ed124e1016310c8aaac01e7c0f53a54498dfe2e5961e5  app/src/main/res/drawable-nodpi/app_logo_wordmark.png

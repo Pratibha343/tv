@@ -18,10 +18,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * Built-in, India-focused home rows for KiranChorati.
+ * KiranChorati's built-in home rows: Hindi-language content first, in English labels.
  *
- * Exposed as a synthetic [Addon] (same approach as the media-server catalogs), so every existing
- * home feature (hero, paging, focus, row ordering, hiding rows) works on these rows unchanged.
+ * Exposed as a synthetic [Addon] (same approach as Nuvio's media-server catalogs), so every existing
+ * home feature (hero, paging, focus, hiding rows) works on these rows unchanged.
  * Items use `tmdb:<id>` ids, which the details screen resolves to canonical ids for stream lookup.
  */
 @Singleton
@@ -37,26 +37,29 @@ class IndiaCatalog @Inject constructor(
         val sort: String = "popularity.desc",
         val minVotes: Int = 15,
         val recentMonths: Int? = null,
-        val topTen: Boolean = false
+        val topTen: Boolean = false,
+        val genres: String? = null,
+        val maxDate: String? = null
     )
 
-    // Order here is the order rows appear on Home.
+    // Hindi content first, then genre rows, then Marathi, Bengali and Punjabi.
     private val specs = listOf(
-        Spec("top10.movies", "Top 10 Movies in India Today", series = false, country = "IN", minVotes = 5, recentMonths = 8, topTen = true),
-        Spec("top10.series", "Top 10 Shows in India Today", series = true, country = "IN", minVotes = 3, recentMonths = 14, topTen = true),
-        Spec("trending.movies", "Trending in India", series = false, country = "IN", minVotes = 10, recentMonths = 18),
+        Spec("top10.movies", "Top 10 Movies in India Today", series = false, language = "hi", minVotes = 5, recentMonths = 8, topTen = true),
+        Spec("top10.series", "Top 10 Shows in India Today", series = true, language = "hi", minVotes = 3, recentMonths = 14, topTen = true),
+        Spec("trending.movies", "Trending in Hindi", series = false, language = "hi", minVotes = 10, recentMonths = 18),
         Spec("hindi.movies", "Bollywood Blockbusters", series = false, language = "hi", sort = "vote_count.desc", minVotes = 200),
-        Spec("web.series", "Indian Web Series", series = true, country = "IN", minVotes = 10),
-        Spec("tamil.movies", "Tamil Cinema", series = false, language = "ta"),
-        Spec("telugu.movies", "Telugu Cinema", series = false, language = "te"),
-        Spec("malayalam.movies", "Malayalam Cinema", series = false, language = "ml"),
-        Spec("kannada.movies", "Kannada Cinema", series = false, language = "kn"),
+        Spec("hindi.new", "New in Hindi", series = false, language = "hi", sort = "primary_release_date.desc", minVotes = 5, recentMonths = 6),
+        Spec("hindi.series", "Hindi Series", series = true, language = "hi", minVotes = 8),
+        Spec("hindi.web", "Latest Hindi Web Series", series = true, language = "hi", country = "IN", minVotes = 5, recentMonths = 30),
+        Spec("hindi.action", "Hindi Action", series = false, language = "hi", genres = "28", minVotes = 30),
+        Spec("hindi.comedy", "Hindi Comedy", series = false, language = "hi", genres = "35", minVotes = 30),
+        Spec("hindi.thriller", "Hindi Thrillers", series = false, language = "hi", genres = "53", minVotes = 30),
+        Spec("hindi.romance", "Hindi Romance", series = false, language = "hi", genres = "10749", minVotes = 30),
+        Spec("hindi.crime", "Hindi Crime Dramas", series = true, language = "hi", genres = "80", minVotes = 5),
+        Spec("hindi.classics", "Hindi Classics", series = false, language = "hi", sort = "vote_count.desc", minVotes = 50, maxDate = "1999-12-31"),
         Spec("marathi.movies", "Marathi Cinema", series = false, language = "mr", minVotes = 8),
         Spec("bengali.movies", "Bengali Cinema", series = false, language = "bn", minVotes = 8),
-        Spec("punjabi.movies", "Punjabi Cinema", series = false, language = "pa", minVotes = 8),
-        Spec("hindi.series", "Hindi Series", series = true, language = "hi", minVotes = 8),
-        Spec("tamil.series", "Tamil Series", series = true, language = "ta", minVotes = 3),
-        Spec("hindi.new", "New in Hindi", series = false, language = "hi", sort = "primary_release_date.desc", minVotes = 5, recentMonths = 6)
+        Spec("punjabi.movies", "Punjabi Cinema", series = false, language = "pa", minVotes = 8)
     )
 
     /** Empty (no rows) when no TMDB key was provided at build time. */
@@ -99,7 +102,7 @@ class IndiaCatalog @Inject constructor(
         val key = BuildConfig.TMDB_API_KEY
         val page = skip / PAGE_SIZE + 1
         val cutoff = spec.recentMonths?.let { monthsAgo(it) }
-        val today = monthsAgo(0)
+        val today = spec.maxDate ?: monthsAgo(0)
 
         val response = if (spec.series) {
             tmdbApi.discoverTv(
@@ -111,7 +114,8 @@ class IndiaCatalog @Inject constructor(
                 firstAirDateGte = cutoff,
                 firstAirDateLte = today,
                 withOriginalLanguage = spec.language,
-                withOriginCountry = spec.country
+                withOriginCountry = spec.country,
+                withGenres = spec.genres
             )
         } else {
             tmdbApi.discoverMovies(
@@ -123,7 +127,8 @@ class IndiaCatalog @Inject constructor(
                 releaseDateGte = cutoff,
                 releaseDateLte = today,
                 withOriginalLanguage = spec.language,
-                withOriginCountry = spec.country
+                withOriginCountry = spec.country,
+                withGenres = spec.genres
             )
         }
         val body = response.body()
