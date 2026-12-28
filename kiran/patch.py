@@ -15,6 +15,9 @@ import shutil
 import sys
 
 ROOT = sys.argv[1]
+# True: Home shows only KiranChorati's own TMDB rows (kiran/overlay/.../IndiaCatalog.kt).
+# False: Home rows come from the addons, exactly like stock Nuvio.
+INDIA_ROWS_ON_HOME = False
 HERE = os.path.dirname(os.path.abspath(__file__))
 J = "app/src/main/java/com/nuvio/tv/"
 failures = []
@@ -221,15 +224,16 @@ replace(J + "ui/screens/home/HomeViewModel.kt",
         "    internal val serverCatalog: ServerCatalog,\n    internal val indiaCatalog: com.nuvio.tv.data.india.IndiaCatalog,\n",
         label="India in HomeViewModel")
 
-replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
-        "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons\n"
-        "        ) { installed, installedLoaded, servers ->\n"
-        "            (installed.enabledAddons() + servers) to installedLoaded\n",
-        "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
-        "        ) { installed, installedLoaded, servers, india ->\n"
-        "            // KiranChorati: Home shows only the India rows. The account's own addons still power streams and search.\n"
-        "            (if (india.isNotEmpty()) india else installed.enabledAddons() + servers) to installedLoaded\n",
-        label="India rows in home pipeline")
+if INDIA_ROWS_ON_HOME:
+    replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
+            "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons\n"
+            "        ) { installed, installedLoaded, servers ->\n"
+            "            (installed.enabledAddons() + servers) to installedLoaded\n",
+            "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
+            "        ) { installed, installedLoaded, servers, india ->\n"
+            "            // KiranChorati: Home shows only the India rows. The account's own addons still power streams and search.\n"
+            "            (if (india.isNotEmpty()) india else installed.enabledAddons() + servers) to installedLoaded\n",
+            label="India rows in home pipeline")
 
 UT = J + "ui/screens/home/HomeViewModelCatalogUtils.kt"
 ut = read(UT)
@@ -313,13 +317,14 @@ replace(J + "data/local/LayoutPreferenceDataStore.kt",
 
 # ---------------------------------------------------------------- 5c. Hindi-content, India-only Home
 HVM = J + "ui/screens/home/HomeViewModel.kt"
-replace(HVM, "            observeCollections()\n",
-        "            // KiranChorati: no synced collection rows on Home\n",
-        strict=False, label="no synced collections on Home")
-replace(J + "ui/screens/home/HomeCatalogPrefetcher.kt",
-        "val addons = addonRepository.getInstalledAddons().first().enabledAddons()",
-        "val addons = emptyList<com.nuvio.tv.domain.model.Addon>() // KiranChorati: Home does not show addon rows, so do not pre-load them",
-        strict=False, label="no addon row pre-fetch")
+if INDIA_ROWS_ON_HOME:
+    replace(HVM, "            observeCollections()\n",
+            "            // KiranChorati: no synced collection rows on Home\n",
+            strict=False, label="no synced collections on Home")
+    replace(J + "ui/screens/home/HomeCatalogPrefetcher.kt",
+            "val addons = addonRepository.getInstalledAddons().first().enabledAddons()",
+            "val addons = emptyList<com.nuvio.tv.domain.model.Addon>() // KiranChorati: Home does not show addon rows, so do not pre-load them",
+            strict=False, label="no addon row pre-fetch")
 
 # skip the "choose your experience" and "choose your layout" screens
 replace(MAIN, "                    val effectiveExperienceMode = mainUiPrefs.experienceMode\n"
