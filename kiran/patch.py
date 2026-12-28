@@ -232,8 +232,15 @@ if INDIA_ROWS_ON_HOME:
             "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
             "        ) { installed, installedLoaded, servers, india ->\n"
             "            // KiranChorati: Home shows only the India rows. The account's own addons still power streams and search.\n"
-            "            (if (india.isNotEmpty()) india else installed.enabledAddons() + servers) to installedLoaded\n",
+            "            (if (india.isNotEmpty()) india else KiranHomeRows.apply(installed.enabledAddons() + servers)) to installedLoaded\n",
             label="India rows in home pipeline")
+
+if not INDIA_ROWS_ON_HOME:
+    replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
+            "            (installed.enabledAddons() + servers) to installedLoaded\n",
+            "            // KiranChorati: hide rows named in kiran/.../KiranHomeRows.kt (for example TorBox)\n"
+            "            KiranHomeRows.apply(installed.enabledAddons() + servers) to installedLoaded\n",
+            label="hide unwanted Home rows")
 
 UT = J + "ui/screens/home/HomeViewModelCatalogUtils.kt"
 ut = read(UT)
@@ -247,12 +254,13 @@ else:
     pinIndiaRowsFirst(addons)
 }
 
-/** KiranChorati: the built-in India rows always lead Home, ahead of any saved/synced row order. */
+/** KiranChorati: pinned rows (the India rows, and names listed in KiranHomeRows) always lead Home, ahead of any saved/synced row order. */
 private fun HomeViewModel.pinIndiaRowsFirst(addons: List<Addon>) {
     val indiaKeys = addons
-        .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(it.id) }
         .flatMap { addon ->
-            addon.catalogs.map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
+            addon.catalogs
+                .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(addon.id) || KiranHomeRows.isPinned(addon, it) }
+                .map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
         }
     if (indiaKeys.isEmpty()) return
     synchronized(catalogStateLock) {
