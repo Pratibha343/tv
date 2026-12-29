@@ -15,9 +15,12 @@ import shutil
 import sys
 
 ROOT = sys.argv[1]
-# True: Home shows only KiranChorati's own TMDB rows (kiran/overlay/.../IndiaCatalog.kt).
-# False: Home rows come from the addons, exactly like stock Nuvio.
-INDIA_ROWS_ON_HOME = False
+# Which of KiranChorati's own TMDB rows (kiran/overlay/.../IndiaCatalog.kt) appear on Home:
+#   "off"    - none: Home rows come from the addons, like stock Nuvio
+#   "dubbed" - the addon rows, plus the "in Hindi" rows (films from other languages that have a Hindi version)
+#   "all"    - only KiranChorati's own rows (Hindi, Marathi, "in Hindi", genres, "Trending on ..." services)
+INDIA_ROWS = "dubbed"
+INDIA_ROWS_ON_HOME = INDIA_ROWS == "all"
 HERE = os.path.dirname(os.path.abspath(__file__))
 J = "app/src/main/java/com/nuvio/tv/"
 failures = []
@@ -235,12 +238,23 @@ if INDIA_ROWS_ON_HOME:
             "            (if (india.isNotEmpty()) india else KiranHomeRows.apply(installed.enabledAddons() + servers)) to installedLoaded\n",
             label="India rows in home pipeline")
 
-if not INDIA_ROWS_ON_HOME:
+if INDIA_ROWS == "off":
     replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
             "            (installed.enabledAddons() + servers) to installedLoaded\n",
             "            // KiranChorati: hide rows named in kiran/.../KiranHomeRows.kt (for example TorBox)\n"
             "            KiranHomeRows.apply(installed.enabledAddons() + servers) to installedLoaded\n",
             label="hide unwanted Home rows")
+
+if INDIA_ROWS == "dubbed":
+    replace(J + "ui/screens/home/HomeViewModelCatalogPipeline.kt",
+            "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons\n"
+            "        ) { installed, installedLoaded, servers ->\n"
+            "            (installed.enabledAddons() + servers) to installedLoaded\n",
+            "            addonRepository.installedAddonsLoaded,\n            serverCatalog.addons,\n            indiaCatalog.addons\n"
+            "        ) { installed, installedLoaded, servers, india ->\n"
+            "            // KiranChorati: the addons' rows (minus hidden ones), then the built-in \"in Hindi\" rows\n"
+            "            (KiranHomeRows.apply(installed.enabledAddons() + servers) + india) to installedLoaded\n",
+            label="addon rows plus Hindi-dubbed rows")
 
 UT = J + "ui/screens/home/HomeViewModelCatalogUtils.kt"
 ut = read(UT)
@@ -256,12 +270,20 @@ else:
 
 /** KiranChorati: pinned rows (the India rows, and names listed in KiranHomeRows) always lead Home, ahead of any saved/synced row order. */
 private fun HomeViewModel.pinIndiaRowsFirst(addons: List<Addon>) {
-    val indiaKeys = addons
+    val pinnedKeys = addons
+        .filter { !com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(it.id) }
         .flatMap { addon ->
             addon.catalogs
-                .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(addon.id) || KiranHomeRows.isPinned(addon, it) }
+                .filter { KiranHomeRows.isPinned(addon, it) }
                 .map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
         }
+    val indiaOnlyKeys = addons
+        .filter { com.nuvio.tv.data.india.IndiaCatalog.isIndiaAddonId(it.id) }
+        .flatMap { addon ->
+            addon.catalogs.map { catalogKey(addonId = addon.id, type = it.apiType, catalogId = it.id) }
+        }
+    // pinned addon rows first, then the built-in India rows, then everything else
+    val indiaKeys = pinnedKeys + indiaOnlyKeys
     if (indiaKeys.isEmpty()) return
     synchronized(catalogStateLock) {
         val indiaSet = indiaKeys.toSet()
@@ -352,6 +374,7 @@ regex(J + "data/local/PlayerSettingsDataStore.kt",
 
 # ---------------------------------------------------------------- 6. new files and brand images
 shutil.copytree(os.path.join(HERE, "overlay"), ROOT, dirs_exist_ok=True)
+regex(J + "data/india/IndiaCatalog.kt", r'ROWS_MODE = "[a-z]+"', lambda m: f'ROWS_MODE = "{INDIA_ROWS}"', label="India rows mode")
 
 if failures:
     print("\nKiranChorati patch no longer matches this version of Nuvio:")

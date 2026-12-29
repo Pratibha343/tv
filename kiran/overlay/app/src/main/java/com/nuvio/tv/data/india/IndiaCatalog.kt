@@ -165,7 +165,12 @@ class IndiaCatalog @Inject constructor(
         )
     }
 
-    private fun allSpecs(): List<Spec> = leadSpecs + dubbedSpecs + genreSpecs + serviceSpecs()
+    // ROWS_MODE is set by kiran/patch.py: "off" (no rows), "dubbed" (only the "in Hindi" rows) or "all".
+    private fun allSpecs(): List<Spec> = when (ROWS_MODE) {
+        "all" -> leadSpecs + dubbedSpecs + genreSpecs + serviceSpecs()
+        "dubbed" -> dubbedSpecs
+        else -> emptyList()
+    }
 
     private suspend fun resolveProviders() {
         if (resolveDone) return
@@ -231,14 +236,16 @@ class IndiaCatalog @Inject constructor(
         if (BuildConfig.TMDB_API_KEY.isBlank()) {
             emit(emptyList())
         } else {
-            // Looking up the services must never hold Home back: give it a moment, then carry on.
-            withTimeoutOrNull(2500L) {
-                try {
-                    resolveProviders()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // offline or TMDB hiccup: Home simply has no service rows this time
+            if (ROWS_MODE == "all") {
+                // Looking up the services must never hold Home back: give it a moment, then carry on.
+                withTimeoutOrNull(2500L) {
+                    try {
+                        resolveProviders()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // offline or TMDB hiccup: Home simply has no service rows this time
+                    }
                 }
             }
             emit(listOf(buildAddon()))
@@ -413,6 +420,7 @@ class IndiaCatalog @Inject constructor(
 
     companion object {
         const val PAGE_SIZE = 20
+        private const val ROWS_MODE = "dubbed"
         private const val TOP_TEN = 10
         private const val DUB_MIN_ITEMS = 8
         private const val DUB_MAX_PAGES = 3
